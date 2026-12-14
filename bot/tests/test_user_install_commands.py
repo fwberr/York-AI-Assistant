@@ -1,10 +1,14 @@
 import unittest
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import discord
 from discord import app_commands
+from discord.ext import commands
+from discord.ext.commands.view import StringView
 
 from bot.york.command_tree import YorkCommandTree
+from bot.york.cogs.fun import Fun
 
 
 class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
@@ -83,6 +87,69 @@ class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
         )()
 
         self.assertTrue(await self.tree.interaction_check(interaction))
+
+    async def test_social_action_sends_gif_via_context_followup(self):
+        user = type(
+            "FakeUser",
+            (),
+            {
+                "id": 42,
+                "mention": "<@42>",
+            },
+        )()
+        channel = type("FakeChannel", (), {"send": AsyncMock()})()
+        followup = type(
+            "FakeFollowup",
+            (),
+            {"send": AsyncMock(return_value=object())},
+        )()
+        interaction = SimpleNamespace(
+            is_expired=lambda: False,
+            response=SimpleNamespace(is_done=lambda: True),
+            followup=followup,
+        )
+        message = SimpleNamespace(
+            _state=self.client._connection,
+            author=user,
+            channel=channel,
+        )
+        ctx = commands.Context(
+            message=message,
+            bot=self.client,
+            view=StringView(""),
+            interaction=interaction,
+        )
+        cog = Fun(self.client)
+
+        with (
+            patch("bot.york.cogs.fun._load", return_value={}),
+            patch("bot.york.cogs.fun._profile", return_value={}),
+            patch("bot.york.cogs.fun._grant_xp", return_value=(False, 1, 0)),
+            patch("bot.york.cogs.fun._save"),
+            patch(
+                "bot.york.cogs.fun._fetch_gif",
+                new_callable=AsyncMock,
+                return_value="https://media.example/kiss.gif",
+            ),
+            patch("bot.york.cogs.fun.v2.build", return_value=object()),
+            patch("bot.york.cogs.fun.v2.send", new_callable=AsyncMock),
+        ):
+            await cog._social(
+                ctx,
+                user,
+                "kiss",
+                "kisses themselves.",
+                "kisses",
+                "kisses_given",
+            )
+
+        followup.send.assert_awaited_once()
+        self.assertEqual(
+            followup.send.await_args.kwargs["content"],
+            "https://media.example/kiss.gif",
+        )
+        self.assertTrue(followup.send.await_args.kwargs["wait"])
+        channel.send.assert_not_awaited()
 
 
 if __name__ == "__main__":

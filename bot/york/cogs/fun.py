@@ -192,9 +192,9 @@ class Fun(commands.Cog):
             footer=footer_text,
         )
         gif = await _fetch_gif(action)
-        msg = await v2.send(ctx, container)
+        await v2.send(ctx, container)
         if gif:
-            await ctx.channel.send(gif)
+            await ctx.send(gif)
 
     @commands.hybrid_command(name="hug", description="Hug a member.")
     async def hug(self, ctx, member: discord.User):
