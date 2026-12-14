@@ -6,12 +6,11 @@ A Jarvis-style Discord bot. Built by Berry.
 
 Set these environment variables in your hosting provider:
 - `DISCORD_BOT_TOKEN`
-- `GEMINI_API_KEY`
+- `GROQ_API_KEY`
 
-York uses Google's native Gemini API exclusively for AI text generation. Set
-`GEMINI_API_KEY`; the default model is `gemini-3.8-flash`. `YORK_MODEL` may
-optionally select another Gemini model. Other provider keys and `YORK_BASE_URL`
-are ignored.
+York uses Groq exclusively for AI text generation with the pinned
+`openai/gpt-oss-120b` model. Set `GROQ_API_KEY`; `YORK_MODEL`, custom base URLs,
+and other provider keys are ignored.
 
 Workflow `York Bot` runs `python bot/main.py`.
 

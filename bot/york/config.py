@@ -5,17 +5,17 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+GROQ_API_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_CHAT_MODEL = "openai/gpt-oss-120b"
 
 
 def _resolve_ai_provider() -> tuple[str, str, str]:
-    """Return Gemini credentials, its fixed endpoint, and the configured model."""
-    gemini_key = os.getenv("GEMINI_API_KEY", "")
-    if not gemini_key:
+    """Return Groq credentials, the fixed endpoint, and the pinned model."""
+    groq_key = os.getenv("GROQ_API_KEY", "")
+    if not groq_key:
         return "", "", ""
 
-    model = os.getenv("YORK_MODEL", "") or "gemini-3.8-flash"
-    return gemini_key, GEMINI_API_BASE_URL, model
+    return groq_key, GROQ_API_BASE_URL, GROQ_CHAT_MODEL
 
 
 _AI_KEY, _AI_URL, _AI_MODEL = _resolve_ai_provider()
@@ -75,12 +75,6 @@ class Settings:
     ai_key:   str = field(default_factory=lambda: _AI_KEY)
     ai_url:   str = field(default_factory=lambda: _AI_URL)
     ai_model: str = field(default_factory=lambda: _AI_MODEL)
-
-    # ---- legacy aliases (kept for any code that still reads them) ----
-    openai_key:     str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
-    proxy_key:      str = field(default_factory=lambda: os.getenv("AI_INTEGRATIONS_OPENAI_API_KEY", ""))
-    proxy_base_url: str = field(default_factory=lambda: os.getenv("AI_INTEGRATIONS_OPENAI_BASE_URL", ""))
-    openai_model:   str = field(default_factory=lambda: _AI_MODEL)   # same resolved value
 
     # ---- Discord ----
     discord_token: str = field(default_factory=lambda: os.getenv("DISCORD_BOT_TOKEN", ""))

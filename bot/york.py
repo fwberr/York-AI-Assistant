@@ -77,8 +77,8 @@ async def main() -> None:
     if not settings.discord_token:
         log.error("DISCORD_BOT_TOKEN is missing. Add it as a secret and restart.")
         sys.exit(1)
-    if not settings.openai_key:
-        log.warning("OPENAI_API_KEY missing — AI conversation will be disabled.")
+    if not settings.ai_key:
+        log.warning("GROQ_API_KEY missing — AI conversation will be disabled.")
 
     keepalive_runner = await start_keepalive()
 

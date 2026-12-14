@@ -1,6 +1,6 @@
 """AI brain for York.
 
-Chat uses Google's native Gemini REST API exclusively.
+Chat uses Groq exclusively through its OpenAI-compatible REST API.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import List
 
 import aiohttp
 
-from .config import GEMINI_API_BASE_URL, settings
+from .config import GROQ_API_BASE_URL, settings
 
 log = logging.getLogger("york.ai")
 
@@ -24,54 +24,39 @@ _AIOHTTP_HEADERS = {
 }
 
 
-async def _gemini_generate_content(
+async def _groq_chat(
     messages: List[dict],
     model: str,
     max_tokens: int,
     temperature: float | None = None,
     response_mime_type: str | None = None,
 ) -> str:
-    """Call Gemini's native generateContent endpoint."""
-    system_text = "\n".join(
-        str(message.get("content", ""))
-        for message in messages
-        if message.get("role") == "system"
-    )
-    contents = [
-        {
-            "role": "model" if message.get("role") == "assistant" else "user",
-            "parts": [{"text": str(message.get("content", ""))}],
-        }
-        for message in messages
-        if message.get("role") != "system"
-    ]
-    generation_config: dict = {"maxOutputTokens": max_tokens}
+    """Call Groq's fixed chat completions endpoint."""
+    payload: dict = {"model": model, "messages": messages, "max_tokens": max_tokens}
     if temperature is not None:
-        generation_config["temperature"] = temperature
+        payload["temperature"] = temperature
     if response_mime_type:
-        generation_config["responseMimeType"] = response_mime_type
+        payload["response_format"] = {"type": "json_object"}
 
-    payload: dict = {"contents": contents, "generationConfig": generation_config}
-    if system_text:
-        payload["systemInstruction"] = {"parts": [{"text": system_text}]}
-
-    headers = {**_AIOHTTP_HEADERS, "x-goog-api-key": settings.ai_key}
+    headers = {
+        **_AIOHTTP_HEADERS,
+        "Authorization": f"Bearer {settings.ai_key}",
+    }
     timeout = aiohttp.ClientTimeout(total=30)
     async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
-        url = f"{GEMINI_API_BASE_URL}/models/{model}:generateContent"
+        url = f"{GROQ_API_BASE_URL}/chat/completions"
         async with session.post(url, json=payload) as resp:
             data = await resp.json(content_type=None)
             if resp.status != 200:
                 err = data.get("error", {}).get("message", str(data))
-                raise RuntimeError(f"Gemini {resp.status}: {err}")
+                raise RuntimeError(f"Groq {resp.status}: {err}")
 
             try:
-                parts = data["candidates"][0]["content"]["parts"]
+                text = data["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError) as exc:
-                raise RuntimeError("Gemini returned no text candidate") from exc
-            text = "".join(part.get("text", "") for part in parts)
+                raise RuntimeError("Groq returned no text choice") from exc
             if not text:
-                raise RuntimeError("Gemini returned no text content")
+                raise RuntimeError("Groq returned no text content")
             return text.strip()
 
 
@@ -82,10 +67,10 @@ async def generate_content(
     temperature: float | None = None,
     response_mime_type: str | None = None,
 ) -> str:
-    """Generate content with the configured Gemini model."""
+    """Generate content with the pinned Groq model."""
     if not settings.ai_key:
-        raise RuntimeError("GEMINI_API_KEY is required for Gemini generation")
-    return await _gemini_generate_content(
+        raise RuntimeError("GROQ_API_KEY is required for Groq generation")
+    return await _groq_chat(
         messages,
         settings.ai_model,
         max_tokens,
@@ -168,7 +153,7 @@ async def chat(messages: List[dict]) -> str:
     if not settings.ai_key:
         return (
             "My AI module is currently offline. "
-            "Set GEMINI_API_KEY in your environment variables."
+            "Set GROQ_API_KEY in your environment variables."
         )
     try:
         return await generate_content(messages, max_tokens=600)
