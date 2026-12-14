@@ -5,15 +5,17 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+
 
 def _resolve_ai_provider() -> tuple[str, str, str]:
-    """Return Groq credentials, its fixed endpoint, and the configured model."""
-    groq_key = os.getenv("GROQ_API_KEY", "")
-    if not groq_key:
+    """Return Gemini credentials, its fixed endpoint, and the configured model."""
+    gemini_key = os.getenv("GEMINI_API_KEY", "")
+    if not gemini_key:
         return "", "", ""
 
-    model = os.getenv("YORK_MODEL", "") or "llama-3.3-70b-versatile"
-    return groq_key, "https://api.groq.com/openai/v1", model
+    model = os.getenv("YORK_MODEL", "") or "gemini-3.8-flash"
+    return gemini_key, GEMINI_API_BASE_URL, model
 
 
 _AI_KEY, _AI_URL, _AI_MODEL = _resolve_ai_provider()

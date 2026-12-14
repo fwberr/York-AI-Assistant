@@ -1,6 +1,6 @@
 """AI brain for York.
 
-Chat uses Groq exclusively via its OpenAI-compatible REST endpoint.
+Chat uses Google's native Gemini REST API exclusively.
 """
 from __future__ import annotations
 
@@ -9,15 +9,11 @@ import re
 from typing import List
 
 import aiohttp
-from openai import AsyncOpenAI
 
-from .config import settings
+from .config import GEMINI_API_BASE_URL, settings
 
 log = logging.getLogger("york.ai")
 
-_client: AsyncOpenAI | None = None
-
-_GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 _AIOHTTP_HEADERS = {
     "Content-Type": "application/json",
     "User-Agent": (
@@ -28,31 +24,74 @@ _AIOHTTP_HEADERS = {
 }
 
 
-async def _groq_chat(messages: List[dict], model: str, max_tokens: int) -> str:
-    """Call Groq directly via aiohttp."""
-    headers = {**_AIOHTTP_HEADERS, "Authorization": f"Bearer {settings.ai_key}"}
-    payload = {"model": model, "messages": messages, "max_tokens": max_tokens}
+async def _gemini_generate_content(
+    messages: List[dict],
+    model: str,
+    max_tokens: int,
+    temperature: float | None = None,
+    response_mime_type: str | None = None,
+) -> str:
+    """Call Gemini's native generateContent endpoint."""
+    system_text = "\n".join(
+        str(message.get("content", ""))
+        for message in messages
+        if message.get("role") == "system"
+    )
+    contents = [
+        {
+            "role": "model" if message.get("role") == "assistant" else "user",
+            "parts": [{"text": str(message.get("content", ""))}],
+        }
+        for message in messages
+        if message.get("role") != "system"
+    ]
+    generation_config: dict = {"maxOutputTokens": max_tokens}
+    if temperature is not None:
+        generation_config["temperature"] = temperature
+    if response_mime_type:
+        generation_config["responseMimeType"] = response_mime_type
+
+    payload: dict = {"contents": contents, "generationConfig": generation_config}
+    if system_text:
+        payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+
+    headers = {**_AIOHTTP_HEADERS, "x-goog-api-key": settings.ai_key}
     timeout = aiohttp.ClientTimeout(total=30)
     async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
-        async with session.post(_GROQ_URL, json=payload) as resp:
+        url = f"{GEMINI_API_BASE_URL}/models/{model}:generateContent"
+        async with session.post(url, json=payload) as resp:
             data = await resp.json(content_type=None)
             if resp.status != 200:
                 err = data.get("error", {}).get("message", str(data))
-                raise RuntimeError(f"Groq {resp.status}: {err}")
-            return (data["choices"][0]["message"]["content"] or "").strip()
+                raise RuntimeError(f"Gemini {resp.status}: {err}")
+
+            try:
+                parts = data["candidates"][0]["content"]["parts"]
+            except (KeyError, IndexError, TypeError) as exc:
+                raise RuntimeError("Gemini returned no text candidate") from exc
+            text = "".join(part.get("text", "") for part in parts)
+            if not text:
+                raise RuntimeError("Gemini returned no text content")
+            return text.strip()
 
 
-def client() -> AsyncOpenAI | None:
-    """Return a Groq-backed SDK client for structured fabrication simulations."""
-    global _client
+async def generate_content(
+    messages: List[dict],
+    *,
+    max_tokens: int,
+    temperature: float | None = None,
+    response_mime_type: str | None = None,
+) -> str:
+    """Generate content with the configured Gemini model."""
     if not settings.ai_key:
-        return None
-    if _client is None:
-        _client = AsyncOpenAI(
-            api_key=settings.ai_key,
-            base_url="https://api.groq.com/openai/v1",
-        )
-    return _client
+        raise RuntimeError("GEMINI_API_KEY is required for Gemini generation")
+    return await _gemini_generate_content(
+        messages,
+        settings.ai_model,
+        max_tokens,
+        temperature,
+        response_mime_type,
+    )
 
 
 SYSTEM_PROMPT = """You are York, a professional Jarvis-style AI assistant living inside a Discord server.
@@ -129,10 +168,10 @@ async def chat(messages: List[dict]) -> str:
     if not settings.ai_key:
         return (
             "My AI module is currently offline. "
-            "Set GROQ_API_KEY in your environment variables."
+            "Set GEMINI_API_KEY in your environment variables."
         )
     try:
-        return await _groq_chat(messages, settings.ai_model, 600)
+        return await generate_content(messages, max_tokens=600)
     except Exception as exc:
         log.exception("AI call failed: %s", exc)
         return f"I encountered an error — {exc.__class__.__name__}. Please try again."

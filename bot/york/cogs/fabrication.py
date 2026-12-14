@@ -270,21 +270,20 @@ async def _run_simulation(description: str) -> dict[str, Any] | None:
         log.info("Fabrication cache hit for '%s'", description)
         return _SIM_CACHE[key]
 
-    c = ai_module.client()
-    if c is None:
+    if not settings.ai_key:
         return None
 
     try:
-        resp = await c.chat.completions.create(
-            model=settings.ai_model,
-            messages=[
+        raw = await ai_module.generate_content(
+            [
                 {"role": "system", "content": _SIM_SYSTEM},
                 {"role": "user",   "content": _SIM_TEMPLATE.format(description=description)},
             ],
             max_tokens=400,
-            temperature=0.1,   # low — minimises variation on first run
+            temperature=0.1,
+            response_mime_type="application/json",
         )
-        raw = (resp.choices[0].message.content or "").strip()
+        raw = raw.strip()
         if raw.startswith("```"):
             lines = raw.splitlines()
             raw = "\n".join(ln for ln in lines if not ln.startswith("```"))
