@@ -1,9 +1,6 @@
 """AI brain for York.
 
-Primary provider: Google Gemini 2.0 Flash (GEMINI_API_KEY) — called via
-the native Gemini REST API directly with aiohttp (no OpenAI SDK layer).
-Fallback: Groq (aiohttp, Render IPs are blocked by Groq's SDK path),
-then Replit proxy / OpenAI via the OpenAI SDK.
+Chat uses Groq exclusively via its OpenAI-compatible REST endpoint.
 """
 from __future__ import annotations
 
@@ -31,54 +28,8 @@ _AIOHTTP_HEADERS = {
 }
 
 
-def _is_gemini() -> bool:
-    return "googleapis.com" in (settings.ai_url or "")
-
-
-def _is_groq() -> bool:
-    return "groq.com" in (settings.ai_url or "")
-
-
-async def _gemini_chat(messages: List[dict], model: str, max_tokens: int) -> str:
-    """Call Gemini native REST API directly — avoids the OpenAI compat layer."""
-    # Split system message from conversation turns
-    system_text = ""
-    contents = []
-    for m in messages:
-        role = m.get("role", "")
-        text = m.get("content", "")
-        if role == "system":
-            system_text = text
-        elif role == "assistant":
-            contents.append({"role": "model", "parts": [{"text": text}]})
-        else:
-            contents.append({"role": "user", "parts": [{"text": text}]})
-
-    payload: dict = {
-        "contents": contents,
-        "generationConfig": {"maxOutputTokens": max_tokens},
-    }
-    if system_text:
-        payload["system_instruction"] = {"parts": [{"text": system_text}]}
-
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models"
-        f"/{model}:generateContent?key={settings.ai_key}"
-    )
-    timeout = aiohttp.ClientTimeout(total=30)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(url, json=payload) as resp:
-            data = await resp.json(content_type=None)
-            if resp.status != 200:
-                err = data.get("error", {}).get("message", str(data))
-                raise RuntimeError(f"Gemini {resp.status}: {err}")
-            return (
-                data["candidates"][0]["content"]["parts"][0]["text"] or ""
-            ).strip()
-
-
 async def _groq_chat(messages: List[dict], model: str, max_tokens: int) -> str:
-    """Call Groq directly via aiohttp, bypassing the openai SDK / httpx stack."""
+    """Call Groq directly via aiohttp."""
     headers = {**_AIOHTTP_HEADERS, "Authorization": f"Bearer {settings.ai_key}"}
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens}
     timeout = aiohttp.ClientTimeout(total=30)
@@ -92,17 +43,15 @@ async def _groq_chat(messages: List[dict], model: str, max_tokens: int) -> str:
 
 
 def client() -> AsyncOpenAI | None:
+    """Return a Groq-backed SDK client for structured fabrication simulations."""
     global _client
-    if _is_gemini() or _is_groq():
-        return None  # These use aiohttp paths instead
-    key = settings.ai_key
-    if not key:
+    if not settings.ai_key:
         return None
     if _client is None:
-        kwargs: dict = {"api_key": key}
-        if settings.ai_url:
-            kwargs["base_url"] = settings.ai_url
-        _client = AsyncOpenAI(**kwargs)
+        _client = AsyncOpenAI(
+            api_key=settings.ai_key,
+            base_url="https://api.groq.com/openai/v1",
+        )
     return _client
 
 
@@ -180,27 +129,10 @@ async def chat(messages: List[dict]) -> str:
     if not settings.ai_key:
         return (
             "My AI module is currently offline. "
-            "Set MISTRAL_API_KEY in your environment variables."
+            "Set GROQ_API_KEY in your environment variables."
         )
     try:
-        # Gemini: native REST API via aiohttp — no OpenAI compat layer.
-        if _is_gemini():
-            return await _gemini_chat(messages, settings.ai_model, 600)
-
-        # Groq: aiohttp directly to avoid 403 on cloud-hosted environments.
-        if _is_groq():
-            return await _groq_chat(messages, settings.ai_model, 600)
-
-        # OpenAI / other providers: use the SDK.
-        c = client()
-        if c is None:
-            return "My AI module is currently offline."
-        resp = await c.chat.completions.create(
-            model=settings.ai_model,
-            messages=messages,
-            max_completion_tokens=600,
-        )
-        return (resp.choices[0].message.content or "").strip()
+        return await _groq_chat(messages, settings.ai_model, 600)
     except Exception as exc:
         log.exception("AI call failed: %s", exc)
         return f"I encountered an error — {exc.__class__.__name__}. Please try again."

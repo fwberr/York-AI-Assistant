@@ -4,9 +4,12 @@ A Jarvis-style Discord bot. Built by Berry.
 
 ## Run
 
-Token + key live in Replit secrets:
+Set these environment variables in your hosting provider:
 - `DISCORD_BOT_TOKEN`
-- `OPENAI_API_KEY`
+- `GROQ_API_KEY`
+
+York uses Groq exclusively for text chat. `YORK_MODEL` may optionally select a
+Groq-supported model; other provider keys and `YORK_BASE_URL` are ignored.
 
 Workflow `York Bot` runs `python bot/main.py`.
 

@@ -7,53 +7,13 @@ from pathlib import Path
 
 
 def _resolve_ai_provider() -> tuple[str, str, str]:
-    """Return (api_key, base_url, default_model) based on available env vars.
+    """Return Groq credentials, its fixed endpoint, and the configured model."""
+    groq_key = os.getenv("GROQ_API_KEY", "")
+    if not groq_key:
+        return "", "", ""
 
-    Priority:
-    1. GEMINI_API_KEY        → Google Gemini 2.0 Flash (free, 1500/day, no IP blocks)
-    2. GROQ_API_KEY          → Groq endpoint, llama-3.3-70b-versatile
-    3. AI_INTEGRATIONS vars  → Replit AI proxy
-    4. OPENAI_API_KEY        → OpenAI directly, gpt-4o-mini
-    5. Nothing               → empty (AI offline)
-
-    YORK_MODEL always overrides the default model if set.
-    YORK_BASE_URL always overrides the base URL if set.
-    """
-    mistral_key = os.getenv("MISTRAL_API_KEY", "")
-    gemini_key  = os.getenv("GEMINI_API_KEY", "")
-    groq_key    = os.getenv("GROQ_API_KEY", "")
-    proxy_key   = os.getenv("AI_INTEGRATIONS_OPENAI_API_KEY", "")
-    proxy_url   = os.getenv("AI_INTEGRATIONS_OPENAI_BASE_URL", "")
-    openai_key  = os.getenv("OPENAI_API_KEY", "")
-    custom_url  = os.getenv("YORK_BASE_URL", "")
-    custom_mdl  = os.getenv("YORK_MODEL", "")
-
-    if mistral_key:
-        # Mistral: free tier, OpenAI-compatible, works from cloud hosting.
-        key   = mistral_key
-        url   = custom_url or "https://api.mistral.ai/v1"
-        model = custom_mdl or "mistral-small-latest"
-    elif gemini_key:
-        # Gemini native REST API (via aiohttp in ai.py).
-        key   = gemini_key
-        url   = custom_url or "https://generativelanguage.googleapis.com/v1beta/openai/"
-        model = custom_mdl or "gemini-2.0-flash"
-    elif groq_key:
-        key   = groq_key
-        url   = custom_url or "https://api.groq.com/openai/v1"
-        model = custom_mdl or "llama-3.3-70b-versatile"
-    elif proxy_key:
-        key   = proxy_key
-        url   = custom_url or proxy_url
-        model = custom_mdl or "gpt-4o-mini"
-    elif openai_key:
-        key   = openai_key
-        url   = custom_url or ""
-        model = custom_mdl or "gpt-4o-mini"
-    else:
-        key = url = model = ""
-
-    return key, url, model
+    model = os.getenv("YORK_MODEL", "") or "llama-3.3-70b-versatile"
+    return groq_key, "https://api.groq.com/openai/v1", model
 
 
 _AI_KEY, _AI_URL, _AI_MODEL = _resolve_ai_provider()
