@@ -43,6 +43,32 @@ def _has_name(text: str) -> bool:
 
 _GIF_TOKEN = re.compile(r"\[t?gif:([^\]\n]{1,60})\]")
 _IMG_TOKEN = re.compile(r"\[img:([^\]\n]{1,80})\]")
+_DIRECT_MEDIA_REQUEST = re.compile(
+    r"^\s*(?:(?:please\s+)?(?:can|could|would)\s+you\s+)?(?:please\s+)?"
+    r"(?:send|show|find|get|fetch|grab|give)\s+(?:me\s+)?"
+    r"(?:(?:a|an|the)\s+)?(?P<kind>gifs?|images?|pictures?|photos?|pics?)\s+"
+    r"(?:of|for)\s+(?P<subject>[^.!?;\n]+?)\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def _parse_direct_media_request(text: str) -> tuple[str, str] | None:
+    """Recognize only explicit requests to retrieve one GIF or image."""
+    match = _DIRECT_MEDIA_REQUEST.fullmatch(text)
+    if not match:
+        return None
+
+    subject = re.sub(
+        r"\s*,?\s*(?:please|thanks|thank you)\s*$",
+        "",
+        match.group("subject"),
+        flags=re.IGNORECASE,
+    ).strip(" \t\r\n\"'`.,!?")
+    kind = match.group("kind").lower()
+    max_length = 60 if kind.startswith("gif") else 80
+    if not subject or len(subject) > max_length:
+        return None
+    return ("gif" if kind.startswith("gif") else "image", subject)
 
 
 def _resolve_gif_action(token: str) -> str | None:
@@ -62,20 +88,23 @@ def _resolve_gif_action(token: str) -> str | None:
     return None
 
 
+async def _fetch_media(kind: str, query: str) -> str | None:
+    if kind == "gif":
+        action = _resolve_gif_action(query)
+        if action:
+            return await fetch_gif(action)
+        return await fetch_gif_search(query)
+    return await fetch_image(query)
+
+
 async def _extract_media(text: str) -> Tuple[str, list[str]]:
     urls: list[str] = []
     for t in _GIF_TOKEN.findall(text)[:2]:
-        action = _resolve_gif_action(t)
-        if action:
-            # Known reaction category → nekos.best (anime style)
-            u = await fetch_gif(action)
-        else:
-            # Anything else (character name, custom query) → Tenor search
-            u = await fetch_gif_search(t.strip())
+        u = await _fetch_media("gif", t.strip())
         if u:
             urls.append(u)
     for q in _IMG_TOKEN.findall(text)[:2]:
-        u = await fetch_image(q)
+        u = await _fetch_media("image", q)
         if u:
             urls.append(u)
     cleaned = _IMG_TOKEN.sub("", _GIF_TOKEN.sub("", text)).strip()
@@ -130,6 +159,35 @@ class Conversation(commands.Cog):
         self.bot = bot
         self._last_activity: Dict[int, float] = {}
         self._pending: Dict[Tuple[int, int], asyncio.Task] = {}
+
+    async def _respond_to_direct_media(
+        self,
+        channel: discord.abc.Messageable,
+        user: discord.abc.User,
+        request: tuple[str, str],
+        reply_to: discord.Message | None,
+        followup: discord.Webhook | None,
+    ) -> None:
+        kind, subject = request
+        label = "GIF" if kind == "gif" else "image"
+        try:
+            url = await _fetch_media(kind, subject)
+        except Exception:
+            log.exception("Direct %s fetch failed for %r", label, subject)
+            url = None
+
+        if url:
+            response = f"Here's a {label} of {subject}:\n{url}"
+        else:
+            response = f"I couldn't find a {label} for {subject} right now."
+        self.bot.memory.append_message(user.id, "assistant", response)
+
+        if followup is not None:
+            await followup.send(content=response)
+        elif reply_to is not None:
+            await reply_to.reply(content=response, mention_author=False)
+        else:
+            await channel.send(content=response)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
@@ -213,6 +271,13 @@ class Conversation(commands.Cog):
     ) -> None:
         mem = self.bot.memory
         mem.append_message(user.id, "user", prompt)
+        direct_media = _parse_direct_media_request(prompt)
+        if direct_media is not None:
+            await self._respond_to_direct_media(
+                channel, user, direct_media, reply_to, followup
+            )
+            return
+
         guild_ctx = ""
         if isinstance(channel, (discord.TextChannel, discord.Thread)) and channel.guild:
             g = channel.guild
