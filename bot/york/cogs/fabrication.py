@@ -361,7 +361,7 @@ class Fabrication(commands.Cog):
             "-# Use `!rotate` for multi-angle views · `!simulate` for full diagnostics.",
             footer=f"Fabrication Lab · {settings.bot_name} · built by {settings.creator}",
         ))
-        await ctx.channel.send(file=file)
+        await ctx.send(file=file)
 
     # ------------------------------------------------------------------ !rotate
     @commands.hybrid_command(
@@ -402,7 +402,7 @@ class Fabrication(commands.Cog):
             footer=f"Fabrication Lab · {settings.bot_name} · built by {settings.creator}",
         ))
         for label, file in files_ready:
-            await ctx.channel.send(content=f"```╔══  {label}  ══╗```", file=file)
+            await ctx.send(content=f"```╔══  {label}  ══╗```", file=file)
 
     # ------------------------------------------------------------------ !simulate
     @commands.hybrid_command(
@@ -471,10 +471,10 @@ class Fabrication(commands.Cog):
         ))
 
         if has_image:
-            await ctx.channel.send(file=file)
+            await ctx.send(file=file)
 
         if has_sim:
-            await ctx.channel.send(embed=_sim_embed(sim_data, description))
+            await ctx.send(embed=_sim_embed(sim_data, description))
 
 
 async def setup(bot: commands.Bot) -> None:

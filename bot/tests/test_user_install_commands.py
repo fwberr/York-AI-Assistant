@@ -98,15 +98,26 @@ class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
             },
         )()
         channel = type("FakeChannel", (), {"send": AsyncMock()})()
+        response_state = {"done": False}
+
+        async def send_initial_response(**kwargs):
+            response_state["done"] = True
+            return SimpleNamespace(resource=None)
+
         followup = type(
             "FakeFollowup",
             (),
             {"send": AsyncMock(return_value=object())},
         )()
         interaction = SimpleNamespace(
+            guild_id=None,
             is_expired=lambda: False,
-            response=SimpleNamespace(is_done=lambda: True),
+            response=SimpleNamespace(
+                is_done=lambda: response_state["done"],
+                send_message=AsyncMock(side_effect=send_initial_response),
+            ),
             followup=followup,
+            original_response=AsyncMock(return_value=object()),
         )
         message = SimpleNamespace(
             _state=self.client._connection,
@@ -121,6 +132,7 @@ class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         cog = Fun(self.client)
 
+        container = object()
         with (
             patch("bot.york.cogs.fun._load", return_value={}),
             patch("bot.york.cogs.fun._profile", return_value={}),
@@ -131,8 +143,7 @@ class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
                 new_callable=AsyncMock,
                 return_value="https://media.example/kiss.gif",
             ),
-            patch("bot.york.cogs.fun.v2.build", return_value=object()),
-            patch("bot.york.cogs.fun.v2.send", new_callable=AsyncMock),
+            patch("bot.york.cogs.fun.v2.build", return_value=container),
         ):
             await cog._social(
                 ctx,
@@ -143,6 +154,12 @@ class UserInstallCommandTests(unittest.IsolatedAsyncioTestCase):
                 "kisses_given",
             )
 
+        interaction.response.send_message.assert_awaited_once()
+        self.assertIs(
+            interaction.response.send_message.await_args.kwargs["embed"],
+            container,
+        )
+        interaction.original_response.assert_awaited_once()
         followup.send.assert_awaited_once()
         self.assertEqual(
             followup.send.await_args.kwargs["content"],
