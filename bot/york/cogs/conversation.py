@@ -191,7 +191,7 @@ class Conversation(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or not message.guild:
+        if message.author.bot:
             return
         ctx = await self.bot.get_context(message)
         if ctx.valid:
@@ -212,8 +212,10 @@ class Conversation(commands.Cog):
 
         wake_payload = _is_wake(text)
         is_mention = self.bot.user in (message.mentions or [])
-        is_direct = wake_payload is not None or is_mention
-        is_passing = not is_direct and _has_name(text)
+        is_direct = (
+            message.guild is None or wake_payload is not None or is_mention
+        )
+        is_passing = message.guild is not None and not is_direct and _has_name(text)
 
         if is_direct:
             prompt = wake_payload if wake_payload is not None else (
