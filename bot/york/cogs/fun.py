@@ -197,19 +197,19 @@ class Fun(commands.Cog):
             await ctx.channel.send(gif)
 
     @commands.hybrid_command(name="hug", description="Hug a member.")
-    async def hug(self, ctx, member: discord.Member):
+    async def hug(self, ctx, member: discord.User):
         await self._social(ctx, member, "hug", "hugs themselves. Aww.", "hugs", "hugs_given")
 
     @commands.hybrid_command(name="pet", description="Pet a member.")
-    async def pet(self, ctx, member: discord.Member):
+    async def pet(self, ctx, member: discord.User):
         await self._social(ctx, member, "pet", "pats their own head.", "pets", "pets_given")
 
     @commands.hybrid_command(name="slap", description="Slap a member.")
-    async def slap(self, ctx, member: discord.Member):
+    async def slap(self, ctx, member: discord.User):
         await self._social(ctx, member, "slap", "slapped themselves. Why.", "slaps", "slaps_given")
 
     @commands.hybrid_command(name="kiss", description="Kiss a member.")
-    async def kiss(self, ctx, member: discord.Member):
+    async def kiss(self, ctx, member: discord.User):
         await self._social(ctx, member, "kiss", "blows themselves a kiss.", "kisses", "kisses_given")
 
     @commands.Cog.listener()
@@ -261,7 +261,7 @@ class Fun(commands.Cog):
         ))
 
     @commands.hybrid_command(name="rep", description="Give a reputation point to someone.")
-    async def rep(self, ctx, member: discord.Member):
+    async def rep(self, ctx, member: discord.User):
         if member.id == ctx.author.id:
             await v2.send(ctx, v2.warn("Not Allowed", "You cannot give reputation to yourself."))
             return
@@ -282,7 +282,7 @@ class Fun(commands.Cog):
         ))
 
     @commands.hybrid_command(name="profile", description="Show your or someone's profile.")
-    async def profile(self, ctx, member: discord.Member | None = None):
+    async def profile(self, ctx, member: discord.User | None = None):
         m = member or ctx.author
         d = _load(); p = _profile(d, m.id); _save(d)
         married_to = p.get("married_to")

@@ -137,7 +137,7 @@ class Insights(commands.Cog):
         await v2.send(ctx, v2.info("Channels", "\n".join(lines)[:3900] or "No channels."))
 
     @commands.hybrid_command(name="avatar", description="Show a member's avatar.")
-    async def avatar(self, ctx: commands.Context, member: discord.Member | None = None):
+    async def avatar(self, ctx: commands.Context, member: discord.User | None = None):
         m = member or ctx.author
         import discord as _d
         e = _d.Embed(title=f"Avatar — {m.display_name}", color=settings.accent_color)
@@ -146,7 +146,7 @@ class Insights(commands.Cog):
 
     @commands.hybrid_command(name="banner", description="Show a member's Discord profile banner.")
     @app_commands.describe(member="(Optional) whose banner to show.")
-    async def banner(self, ctx: commands.Context, member: discord.Member | None = None):
+    async def banner(self, ctx: commands.Context, member: discord.User | None = None):
         target = member or ctx.author
         # Must fetch_user — Member cache doesn't include banners
         user = await ctx.bot.fetch_user(target.id)

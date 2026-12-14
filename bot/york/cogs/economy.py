@@ -86,7 +86,7 @@ class Economy(commands.Cog):
     # ---------------- pay ----------------
     @commands.hybrid_command(name="pay", description="Send coins to another member.")
     @app_commands.describe(member="Who you're paying.", amount="How many coins (or 'all').")
-    async def pay(self, ctx: commands.Context, member: discord.Member, amount: str):
+    async def pay(self, ctx: commands.Context, member: discord.User, amount: str):
         if member.bot:
             await v2.send(ctx, v2.warn("Not Allowed", "You cannot pay a bot."))
             return
@@ -132,7 +132,7 @@ class Economy(commands.Cog):
     # ---------------- rob ----------------
     @commands.hybrid_command(name="rob", description="Attempt to rob another member.")
     @app_commands.describe(member="Who you're trying to rob.")
-    async def rob(self, ctx: commands.Context, member: discord.Member):
+    async def rob(self, ctx: commands.Context, member: discord.User):
         if member.bot or member.id == ctx.author.id:
             await v2.send(ctx, v2.warn("Not Allowed", "Pick a real person to rob, not yourself or a bot."))
             return
@@ -311,7 +311,7 @@ class Economy(commands.Cog):
     # ---------------- inventory ----------------
     @commands.hybrid_command(name="inventory", description="Show your or someone's items.")
     @app_commands.describe(member="(Optional) whose inventory to view.")
-    async def inventory(self, ctx: commands.Context, member: Optional[discord.Member] = None):
+    async def inventory(self, ctx: commands.Context, member: Optional[discord.User] = None):
         m = member or ctx.author
         d = _load(); p = _profile(d, m.id); _save(d)
         inv: list[str] = p.get("inventory", [])
@@ -352,7 +352,7 @@ class Economy(commands.Cog):
     # ---------------- marriage ----------------
     @commands.hybrid_command(name="marry", description="Propose to someone (requires a ring).")
     @app_commands.describe(member="Who you're proposing to.")
-    async def marry(self, ctx: commands.Context, member: discord.Member):
+    async def marry(self, ctx: commands.Context, member: discord.User):
         if member.bot or member.id == ctx.author.id:
             await v2.send(ctx, v2.warn("Not Allowed", "Pick a real person — not yourself or a bot."))
             return
@@ -435,7 +435,7 @@ class Economy(commands.Cog):
 
     @commands.hybrid_command(name="marriage", description="See who you (or someone) are married to.")
     @app_commands.describe(member="(Optional) check someone else's marriage.")
-    async def marriage(self, ctx: commands.Context, member: Optional[discord.Member] = None):
+    async def marriage(self, ctx: commands.Context, member: Optional[discord.User] = None):
         m = member or ctx.author
         d = _load(); p = _profile(d, m.id); _save(d)
         spouse_id = p.get("married_to")
@@ -500,7 +500,7 @@ class Economy(commands.Cog):
     # ---------------- fight ----------------
     @commands.hybrid_command(name="fight", description="Challenge someone to a fight. Winner earns random coins.")
     @app_commands.describe(member="Who you want to fight.")
-    async def fight(self, ctx: commands.Context, member: discord.Member):
+    async def fight(self, ctx: commands.Context, member: discord.User):
         if member.bot or member.id == ctx.author.id:
             await v2.send(ctx, v2.warn("Not Allowed", "Pick a real person — not yourself or a bot."))
             return

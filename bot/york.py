@@ -16,6 +16,7 @@ import discord
 from discord.ext import commands
 
 from york.config import settings
+from york.command_tree import YorkCommandTree
 from york.keepalive import start as start_keepalive
 from york.memory import MemoryStore
 
@@ -34,6 +35,7 @@ class York(commands.Bot):
             intents=intents,
             help_command=None,
             description="York — your in-server Jarvis. Created by Berry.",
+            tree_cls=YorkCommandTree,
         )
         # Use DATA_DIR from settings so memory persists across deploys.
         self.memory = MemoryStore(settings.data_dir / "memory.json")
@@ -56,6 +58,7 @@ class York(commands.Bot):
                 log.info("Loaded extension: %s", ext)
             except Exception as exc:
                 log.exception("Failed to load %s: %s", ext, exc)
+        self.tree.enable_user_install_contexts()
         try:
             synced = await self.tree.sync()
             log.info("Synced %d slash commands", len(synced))
