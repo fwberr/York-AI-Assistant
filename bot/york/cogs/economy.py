@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 from typing import List, Optional
@@ -13,6 +14,8 @@ from discord.ext import commands
 from .. import v2
 from ..config import settings
 from .fun import _load, _save, _profile, _grant_xp
+
+_log = logging.getLogger("york.economy")
 
 # ---------------------------------------------------------------------------
 # Shop catalog
@@ -82,6 +85,15 @@ def _item_pretty(item_id: str) -> str:
 class Economy(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._active_fight_players: set[int] = set()
+        self._fight_tasks: set[asyncio.Task] = set()
+
+    async def cog_unload(self) -> None:
+        tasks = tuple(self._fight_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # ---------------- pay ----------------
     @commands.hybrid_command(name="pay", description="Send coins to another member.")
@@ -505,51 +517,80 @@ class Economy(commands.Cog):
             await v2.send(ctx, v2.warn("Not Allowed", "Pick a real person — not yourself or a bot."))
             return
 
+        players = {ctx.author.id, member.id}
+        if players & self._active_fight_players:
+            await v2.send(ctx, v2.warn(
+                "Already Fighting",
+                "One of these players is already in an active fight. Try again when it ends.",
+            ))
+            return
+
+        self._active_fight_players.update(players)
+        task = asyncio.current_task()
+        if task is not None:
+            self._fight_tasks.add(task)
         view = _FightView(challenger_id=ctx.author.id, target_id=member.id)
-        msg = await v2.send(ctx, v2.build(
-            "warn",
-            "⚔️  Fight Challenge!",
-            f"{ctx.author.mention} challenges {member.mention} to a fight!\n\n"
-            f"Winner earns a random cash reward.\n\n"
-            f"{member.mention}, do you accept? *(60 seconds)*",
-            thumbnail_url=ctx.author.display_avatar.url,
-            footer=f"{settings.bot_name} · built by {settings.creator}",
-        ), view=view)
+        try:
+            msg = await v2.send(ctx, v2.build(
+                "warn",
+                "⚔️  Fight Challenge!",
+                f"{ctx.author.mention} challenges {member.mention} to a fight!\n\n"
+                f"Winner earns a random cash reward.\n\n"
+                f"{member.mention}, do you accept? *(60 seconds)*",
+                thumbnail_url=ctx.author.display_avatar.url,
+                footer=f"{settings.bot_name} · built by {settings.creator}",
+            ), view=view)
 
-        await view.wait()
+            await view.wait()
 
-        if view.accepted is None:
-            await v2.edit(msg, v2.warn("Challenge Expired", f"{member.display_name} didn't respond in time."))
-            return
-        if not view.accepted:
-            await v2.edit(msg, v2.info("Backed Down", f"{member.display_name} refused the fight."))
-            return
+            if view.accepted is None:
+                view.disable_buttons()
+                await v2.edit(msg, v2.warn("Challenge Expired", f"{member.display_name} didn't respond in time."), view=view)
+                return
+            if not view.accepted:
+                view.disable_buttons()
+                await v2.edit(msg, v2.info("Backed Down", f"{member.display_name} refused the fight."), view=view)
+                return
 
-        challenger_wins = random.random() < 0.5
-        winner, loser = (ctx.author, member) if challenger_wins else (member, ctx.author)
+            view.disable_buttons()
+            battle = _FightBattle(ctx.author, member)
+            await v2.edit(msg, battle.render(), view=view)
+            await self._run_fight(msg, battle)
+        finally:
+            view.stop()
+            self._active_fight_players.difference_update(players)
+            if task is not None:
+                self._fight_tasks.discard(task)
 
+    async def _run_fight(self, msg: discord.Message, battle: "_FightBattle") -> None:
+        can_edit = True
+        while battle.winner_id is None:
+            await asyncio.sleep(_FIGHT_TURN_DELAY)
+            battle.play_turn()
+            if can_edit and battle.winner_id is None:
+                can_edit = await _edit_fight_message(msg, battle)
+
+        winner = battle.player_by_id(battle.winner_id)
         prize = random.randint(50, 500)
+        data = _load()
+        profile = _profile(data, winner.id)
+        profile["coins"] = profile.get("coins", 0) + prize
+        _grant_xp(profile, 15)
+        _save(data)
 
-        d = _load()
-        w_prof = _profile(d, winner.id)
-        w_prof["coins"] = w_prof.get("coins", 0) + prize
-        _grant_xp(w_prof, 15)
-        _save(d)
-
-        flavours = [
-            f"{winner.display_name} lands a decisive blow!",
-            f"{loser.display_name} slips up — {winner.display_name} capitalises!",
-            f"A close fight, but {winner.display_name} edges it at the last second!",
-            f"{winner.display_name} barely survives but walks away victorious!",
-            f"{winner.display_name} overpowers {loser.display_name} completely!",
-        ]
-        await v2.edit(msg, v2.success(
-            f"⚔️  {winner.display_name} Wins!",
-            f"{random.choice(flavours)}\n\n"
-            f"💰 **{winner.display_name}** earns **{prize:,}** coins!\n"
-            f"New balance: **{w_prof['coins']:,}** coins",
-            thumbnail_url=winner.display_avatar.url,
-        ))
+        if can_edit:
+            await _edit_fight_message(
+                msg,
+                battle,
+                title=f"⚔️  {winner.display_name} Wins!",
+                style="success",
+                thumbnail_url=winner.display_avatar.url,
+                footer=(
+                    f"{winner.display_name} earns {prize:,} coins · "
+                    f"New balance: {profile['coins']:,} · "
+                    f"{settings.bot_name} · built by {settings.creator}"
+                ),
+            )
 
     # ---------------- slots ----------------
     @commands.hybrid_command(name="slots", description="Spin the slot machine and bet coins.")
@@ -1033,6 +1074,95 @@ class _BlackjackView(discord.ui.View):
         self.stop()
 
 
+_FIGHT_TURN_DELAY = 1.25
+_FIGHT_MOVES = (
+    ("quick jab", 12, 21),
+    ("straight cross", 14, 23),
+    ("compact hook", 13, 22),
+    ("roundhouse kick", 16, 25),
+    ("low sweep", 12, 20),
+    ("spinning backfist", 15, 24),
+    ("front kick", 13, 22),
+    ("feint and counter", 14, 23),
+)
+
+
+class _FightBattle:
+    def __init__(self, challenger: discord.abc.User, opponent: discord.abc.User):
+        self.players = (challenger, opponent)
+        self.hp = {challenger.id: 100, opponent.id: 100}
+        self.turn = 0
+        self.log: list[str] = []
+        self.winner_id: Optional[int] = None
+
+    def player_by_id(self, player_id: int) -> discord.abc.User:
+        return next(player for player in self.players if player.id == player_id)
+
+    def play_turn(self) -> str:
+        if self.winner_id is not None:
+            raise RuntimeError("The fight is already over.")
+
+        attacker = self.players[self.turn % 2]
+        defender = self.players[(self.turn + 1) % 2]
+        move, low, high = random.choice(_FIGHT_MOVES)
+        damage = random.randint(low, high)
+        if random.random() < 0.2:
+            damage = max(3, damage // 2)
+            event = (
+                f"**{attacker.display_name}** tries a **{move}**, but "
+                f"**{defender.display_name}** blocks part of it — **{damage} damage**."
+            )
+        else:
+            event = (
+                f"**{attacker.display_name}** lands a **{move}** — "
+                f"**{damage} damage** to **{defender.display_name}**."
+            )
+
+        self.hp[defender.id] = max(0, self.hp[defender.id] - damage)
+        self.log.append(event)
+        self.log = self.log[-8:]
+        self.turn += 1
+        if self.hp[defender.id] == 0:
+            self.winner_id = attacker.id
+        return event
+
+    @staticmethod
+    def _health_bar(hp: int) -> str:
+        hp = max(0, min(100, hp))
+        filled = hp // 10
+        return f"`{'█' * filled}{'░' * (10 - filled)}` **{hp}/100 HP**"
+
+    def render(
+        self,
+        *,
+        title: str = "⚔️  Automated Fight",
+        style: str = "warn",
+        footer: str | None = None,
+        thumbnail_url: str | None = None,
+    ) -> discord.Embed:
+        body = (
+            f"**{self.players[0].display_name}**\n{self._health_bar(self.hp[self.players[0].id])}\n\n"
+            f"**{self.players[1].display_name}**\n{self._health_bar(self.hp[self.players[1].id])}\n\n"
+            f"**Move log**\n" + ("\n".join(self.log) if self.log else "The fight is underway...")
+        )
+        return v2.build(
+            style,
+            title,
+            body,
+            thumbnail_url=thumbnail_url,
+            footer=footer or f"Turn {self.turn + 1} · {settings.bot_name}",
+        )
+
+
+async def _edit_fight_message(msg: discord.Message, battle: _FightBattle, **render_options) -> bool:
+    try:
+        await v2.edit(msg, battle.render(**render_options))
+    except (discord.Forbidden, discord.NotFound) as exc:
+        _log.warning("Unable to update fight message; continuing combat: %s", exc)
+        return False
+    return True
+
+
 # ---------- Fight view ----------
 class _FightView(discord.ui.View):
     def __init__(self, challenger_id: int, target_id: int):
@@ -1047,6 +1177,10 @@ class _FightView(discord.ui.View):
         btn_decline.callback = self._on_decline
         self.add_item(btn_accept)
         self.add_item(btn_decline)
+
+    def disable_buttons(self) -> None:
+        for item in self.children:
+            item.disabled = True
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.target_id:
