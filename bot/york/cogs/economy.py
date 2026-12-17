@@ -1075,6 +1075,8 @@ class _BlackjackView(discord.ui.View):
 
 
 _FIGHT_TURN_DELAY = 1.25
+_FIGHT_CRIT_CHANCE = 0.1
+_FIGHT_CRIT_MULTIPLIER = 1.5
 _FIGHT_MOVES = (
     ("quick jab", 12, 21),
     ("straight cross", 14, 23),
@@ -1092,7 +1094,7 @@ class _FightBattle:
         self.players = (challenger, opponent)
         self.hp = {challenger.id: 100, opponent.id: 100}
         self.turn = 0
-        self.log: list[str] = []
+        self.log = ""
         self.winner_id: Optional[int] = None
 
     def player_by_id(self, player_id: int) -> discord.abc.User:
@@ -1106,21 +1108,27 @@ class _FightBattle:
         defender = self.players[(self.turn + 1) % 2]
         move, low, high = random.choice(_FIGHT_MOVES)
         damage = random.randint(low, high)
-        if random.random() < 0.2:
+        blocked = random.random() < 0.2
+        if blocked:
             damage = max(3, damage // 2)
+        critical = random.random() < _FIGHT_CRIT_CHANCE
+        if critical:
+            damage = int(damage * _FIGHT_CRIT_MULTIPLIER)
+
+        marker = "💥 **CRITICAL HIT!** " if critical else ""
+        if blocked:
             event = (
-                f"**{attacker.display_name}** tries a **{move}**, but "
+                f"{marker}**{attacker.display_name}** tries a **{move}**, but "
                 f"**{defender.display_name}** blocks part of it — **{damage} damage**."
             )
         else:
             event = (
-                f"**{attacker.display_name}** lands a **{move}** — "
+                f"{marker}**{attacker.display_name}** lands a **{move}** — "
                 f"**{damage} damage** to **{defender.display_name}**."
             )
 
         self.hp[defender.id] = max(0, self.hp[defender.id] - damage)
-        self.log.append(event)
-        self.log = self.log[-8:]
+        self.log = event
         self.turn += 1
         if self.hp[defender.id] == 0:
             self.winner_id = attacker.id
@@ -1143,7 +1151,7 @@ class _FightBattle:
         body = (
             f"**{self.players[0].display_name}**\n{self._health_bar(self.hp[self.players[0].id])}\n\n"
             f"**{self.players[1].display_name}**\n{self._health_bar(self.hp[self.players[1].id])}\n\n"
-            f"**Move log**\n" + ("\n".join(self.log) if self.log else "The fight is underway...")
+            f"**Move log**\n" + (self.log or "The fight is underway...")
         )
         return v2.build(
             style,

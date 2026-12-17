@@ -45,6 +45,40 @@ class FightBattleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(battle.turn, 2)
         self.assertTrue(all(0 <= hp <= 100 for hp in battle.hp.values()))
+        self.assertEqual(battle.log, second)
+        latest_log = battle.render().description.split("**Move log**\n", 1)[1]
+        self.assertEqual(latest_log, second)
+        self.assertNotIn(first, latest_log)
+
+    def test_critical_hit_multiplies_damage_and_replaces_move_log(self):
+        battle = economy._FightBattle(self.challenger, self.opponent)
+
+        with (
+            patch.object(economy.random, "choice", return_value=("quick jab", 20, 20)),
+            patch.object(economy.random, "randint", return_value=20),
+            patch.object(economy.random, "random", side_effect=(0.9, 0.05)),
+        ):
+            event = battle.play_turn()
+
+        self.assertIn("CRITICAL HIT", event)
+        self.assertIn("30 damage", event)
+        self.assertEqual(battle.hp[self.opponent.id], 70)
+        self.assertEqual(battle.log, event)
+
+    def test_critical_overkill_clamps_hp_and_ends_the_fight(self):
+        battle = economy._FightBattle(self.challenger, self.opponent)
+        battle.hp[self.opponent.id] = 10
+
+        with (
+            patch.object(economy.random, "choice", return_value=("hook", 20, 20)),
+            patch.object(economy.random, "randint", return_value=20),
+            patch.object(economy.random, "random", side_effect=(0.9, 0.05)),
+        ):
+            event = battle.play_turn()
+
+        self.assertIn("30 damage", event)
+        self.assertEqual(battle.hp[self.opponent.id], 0)
+        self.assertEqual(battle.winner_id, self.challenger.id)
 
     def test_hp_bar_clamps_to_starting_and_terminal_bounds(self):
         self.assertIn("100/100 HP", economy._FightBattle._health_bar(150))
